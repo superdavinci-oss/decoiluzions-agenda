@@ -13,6 +13,7 @@ Agenda de pedidos de repostería y decoración para el móvil. Es una web instal
 | `js/app.js` | Pantallas |
 | `js/model.js` | Fechas, dinero, mensajes, calendario |
 | `js/quote.js` | Imagen del presupuesto |
+| `js/gift.js` | Regalo de bienvenida |
 | `js/db.js` | Datos en el móvil y copia en archivo |
 | `js/sync.js` | Copia en la nube |
 | `firestore.rules` | Quién puede leer los datos |

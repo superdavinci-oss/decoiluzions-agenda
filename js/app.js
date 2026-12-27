@@ -2,6 +2,7 @@ import * as m from './model.js';
 import * as db from './db.js';
 import * as cloud from './sync.js';
 import { drawQuote } from './quote.js';
+import { showGift } from './gift.js';
 
 /* ---------- Utilidades ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -285,6 +286,7 @@ function ajustes() {
     <section><h3>Pedidos por día</h3><label class="f"><span>Avísame si un día pasa de</span><select data-max>${Array.from({ length: 15 }, (_, i) => i + 1).map((n) => h`<option ${n === settings.maxPerDay && 'selected'} value="${n}">${n} ${n === 1 ? 'pedido' : 'pedidos'}</option>`)}</select></label></section>
     <section><h3>Datos para los presupuestos</h3>${[['Teléfono', 'phone', 'tel'], ['Correo', 'email', 'email'], ['Instagram', 'instagram', 'text']].map(([l, k, t]) => h`<label class="f"><span>${l}</span><input data-biz="${k}" type="${t}" value="${settings[k]}" autocomplete="off"></label>`)}</section>
     <section><h3>Ejemplos</h3>${hasSamples ? h`<button class="btn wide" data-act="nosamples">Quitar pedidos de ejemplo</button>` : h`<button class="btn wide" data-act="samples">Cargar pedidos de ejemplo</button>`}</section>
+    <section><h3>Regalo de bienvenida</h3><button class="btn wide" data-act="gift">Volver a ver el regalo</button></section>
     <section><h3>Borrar todo</h3><p style="margin-bottom:12px">Quita los pedidos de este móvil. Lo que ya esté en la nube no se borra.</p><button class="btn danger wide" data-act="wipe">Borrar los datos de este móvil</button></section>`;
 }
 
@@ -450,12 +452,13 @@ const ACT = {
   rmtask: (d, el) => { el.closest('.trow').remove(); formChanged(); },
   dropdraft: () => { dropDraft(); render(); },
   samples, nosamples: async () => { await db.removeSamples(); await load(); render(); toast('Ejemplos quitados'); },
+  gift: async () => { await db.setMeta('giftSeen', false); showGift(); },
   backup, signin: signIn, sync: () => cloud.sync(),
   signout: async () => { if (await ask('¿Salir de la cuenta?', 'Los pedidos seguirán en este móvil, pero dejarán de copiarse a la nube.', 'Salir')) await cloud.signOut(); },
   wipe: async () => {
     const n = cloud.state.enabled && cloud.state.user ? cloud.state.dirty : orders.filter((o) => !o.sample).length;
     if (!(await ask('¿Borrar los datos de este móvil?', n ? `Atención: hay ${n} ${n === 1 ? 'elemento' : 'elementos'} sin copiar a la nube que se perderán. Guarda antes una copia en archivo.` : 'Podrás recuperarlos entrando otra vez con tu cuenta de Google.', 'Borrar'))) return;
-    if (cloud.state.user) await cloud.signOut(); dropDraft(); await db.wipe(); location.hash = '#/agenda'; location.reload();
+    if (cloud.state.user) await cloud.signOut(); dropDraft(); await db.wipe(); await db.setMeta('giftSeen', true); location.hash = '#/agenda'; location.reload();
   },
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) ACT[b.dataset.act](b.dataset, b); });
@@ -489,6 +492,7 @@ cloud.onChange(async (s, changed) => {
     await load();
     if (!firstUse) { firstUse = Date.now(); await db.setMeta('firstUse', firstUse); }
     await render();
+    if (!(await db.getMeta('giftSeen'))) showGift();
   } catch (e) { console.error(e); $('#view').innerHTML = h`<div class="note bad"><b>No se ha podido abrir la agenda</b>Abre la app en Chrome, fuera del modo incógnito, y comprueba que queda espacio en el móvil.</div>`; return; }
   cloud.start().catch((e) => { console.error(e); cloud.state.ready = true; cloud.state.error = 'No se ha podido conectar con la nube.'; chrome(); });
   if ('serviceWorker' in navigator) {
