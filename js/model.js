@@ -8,7 +8,7 @@ export const STATUSES = {
   entregado: 'Entregado',
   cancelado: 'Cancelado',
 };
-export const DEFAULT_SETTINGS = { maxPerDay: 3, businessName: 'Decoiluzions' };
+export const DEFAULT_SETTINGS = { maxPerDay: 3, phone: '', email: '', instagram: '@decoiluzions' };
 
 export const hasBakery = (o) => o.type !== 'decoracion';
 export const hasDeco = (o) => o.type !== 'reposteria';
@@ -88,6 +88,7 @@ export function normalizeOrder(o = {}) {
       pickupDate: isDate(d.pickupDate) ? d.pickupDate : '', pickupTime: isTime(d.pickupTime) ? d.pickupTime : '',
       returned: d.returned === true,
     },
+    quote: { deposit: cents(o.quote?.deposit), validUntil: isDate(o.quote?.validUntil) ? o.quote.validUntil : '' },
     tasks: (Array.isArray(o.tasks) ? o.tasks : []).slice(0, 60).map((t) => ({
       text: str(t?.text, 200),
       daysBefore: Number.isInteger(t?.daysBefore) ? Math.min(60, Math.max(0, t.daysBefore)) : 0,
@@ -123,6 +124,36 @@ export function openTasks(orders) {
 export const openReturns = (orders) => orders
   .filter((o) => hasDeco(o) && o.deco.rental.trim() && !o.deco.returned && o.deco.pickupDate && (isActive(o) || o.status === 'entregado'))
   .sort((a, b) => a.deco.pickupDate.localeCompare(b.deco.pickupDate));
+
+/* ---------- Clientes (salen de los pedidos; no hay fichas aparte) ---------- */
+export const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+// Se agrupa por teléfono. Sin teléfono, por nombre, salvo que ese nombre lo compartan varios clientes.
+export function customers(orders) {
+  const groups = new Map(), byName = new Map();
+  const add = (key, o) => { if (!groups.has(key)) groups.set(key, []); groups.get(key).push(o); };
+  const named = orders.filter((o) => o.client.trim());
+  for (const o of named) {
+    const tel = waNumber(o.phone); if (!tel) continue;
+    add(tel, o);
+    const n = plain(o.client); if (!byName.has(n)) byName.set(n, new Set()); byName.get(n).add(tel);
+  }
+  for (const o of named) if (!waNumber(o.phone)) {
+    const n = plain(o.client), tels = [...(byName.get(n) || [])];
+    add(tels.length === 1 ? tels[0] : `n:${n}`, o);
+  }
+  return [...groups.values()].map((l) => {
+    l.sort((a, b) => byWhen(b, a));
+    const last = (f) => l.map(f).find((v) => v.trim()) || '';
+    return { id: l[0].id, name: l[0].client, phone: last((o) => o.phone), address: last((o) => o.address), allergies: last((o) => o.bakery.allergies),
+      orders: l, done: l.filter((o) => o.status !== 'cancelado' && o.status !== 'presupuesto').length, owed: l.reduce((a, o) => a + (owes(o) ? pending(o) : 0), 0) };
+  }).sort((a, b) => plain(a.name).localeCompare(plain(b.name)));
+}
+export const customerOf = (orders, id) => customers(orders).find((c) => c.orders.some((o) => o.id === id));
+export function searchCustomers(list, text) {
+  const q = plain(text), d = text.replace(/\D/g, '');
+  if (q.length < 2) return [];
+  return list.filter((c) => plain(c.name).split(' ').some((_, i, w) => w.slice(i).join(' ').startsWith(q)) || (d.length > 2 && c.phone.replace(/\D/g, '').includes(d)));
+}
 
 /* ---------- WhatsApp ---------- */
 export function waNumber(phone) {

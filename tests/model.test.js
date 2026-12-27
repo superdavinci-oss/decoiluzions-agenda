@@ -44,3 +44,20 @@ test('todo lo necesario se guarda para usar sin internet', () => {
   for (const f of files) assert.ok(existsSync(new URL(f, root)), f);
   for (const d of ['js', 'css', 'vendor', 'fonts', 'icons']) for (const f of readdirSync(new URL(d, root))) assert.ok(files.includes(`${d}/${f}`), `${d}/${f}`);
 });
+test('clientes: agrupa por teléfono y no mezcla tocayos', () => {
+  const o = (id, client, phone, date, x = {}) => ({ id, ...m.normalizeOrder({ status: 'entregado', client, phone, date, ...x }) });
+  const l = m.customers([
+    o('aaaa', 'Ana Ruiz', '600 000 001', '2026-01-10', { bakery: { allergies: 'Huevo' }, price: 1000 }), o('bbbb', 'Ana R.', '+34600000001', '2026-05-10'),
+    o('cccc', 'ana ruiz', '', '2026-03-01'), o('dddd', 'Luis', '600000002', '2026-01-01'), o('eeee', 'Luis', '600000003', '2026-01-02'), o('ffff', 'Luis', '', '2026-01-03'),
+    o('gggg', 'Eva', '', '2026-01-03', { status: 'cancelado' })]);
+  const ana = l.find((c) => c.orders.some((x) => x.id === 'aaaa'));
+  assert.deepEqual(ana.orders.map((x) => x.id), ['bbbb', 'cccc', 'aaaa']); assert.equal(ana.allergies, 'Huevo'); assert.equal(ana.name, 'Ana R.'); assert.equal(ana.owed, 1000);
+  assert.equal(l.filter((c) => c.name === 'Luis').length, 3); assert.equal(l.find((c) => c.name === 'Eva').done, 0);
+  assert.equal(m.searchCustomers(l, 'EV').length, 1); assert.equal(m.searchCustomers(l, '0002').length, 1); assert.equal(m.searchCustomers(l, 'a').length, 0);
+});
+test('presupuesto: las notas internas no salen y el texto largo se parte', async () => {
+  const { quoteSections, wrap } = await import('../js/quote.js');
+  const o = mk({ type: 'ambas', client: 'Ana', notes: 'SECRETO', bakery: { what: 'Tarta', allergies: 'Huevo' }, deco: { theme: 'Mar' }, tasks: [{ text: 'SECRETO' }] });
+  const s = JSON.stringify(quoteSections(o)); assert.ok(!s.includes('SECRETO')); assert.ok(s.includes('Huevo'));
+  assert.deepEqual(wrap((t) => t.length, 'hola mundo abcdefghijkl', 5), ['hola', 'mundo', 'abcde', 'fghij', 'kl']);
+});

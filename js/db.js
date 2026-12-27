@@ -35,7 +35,7 @@ export function cleanRecord(r) {
   }
   if (r.kind === 'settings' && r.id === 'settings') {
     const m = r.data?.maxPerDay;
-    return { ...base, deleted: false, data: { ...DEFAULT_SETTINGS, maxPerDay: Number.isInteger(m) && m > 0 && m < 100 ? m : DEFAULT_SETTINGS.maxPerDay } };
+    return { ...base, deleted: false, data: { maxPerDay: Number.isInteger(m) && m > 0 && m < 100 ? m : DEFAULT_SETTINGS.maxPerDay, ...Object.fromEntries(['phone', 'email', 'instagram'].map((k) => [k, typeof r.data?.[k] === 'string' ? r.data[k].slice(0, 100) : DEFAULT_SETTINGS[k]])) } };
   }
   return null;
 }

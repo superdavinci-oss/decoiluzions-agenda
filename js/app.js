@@ -1,6 +1,7 @@
 import * as m from './model.js';
 import * as db from './db.js';
 import * as cloud from './sync.js';
+import { drawQuote } from './quote.js';
 
 /* ---------- Utilidades ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -18,7 +19,7 @@ const ICON = {
 const icon = (n) => new Html(`<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`);
 
 let orders = [], settings = { ...m.DEFAULT_SETTINGS }, hasSamples = false, backupAt = 0, firstUse = 0;
-const ui = { mode: 'hoy', date: m.today(), filter: 'activos', q: '', dirtyForm: false };
+const ui = { mode: 'hoy', date: m.today(), filter: 'activos', q: '', cq: '', dirtyForm: false };
 const find = (id) => orders.find((o) => o.id === id);
 
 async function load() {
@@ -86,7 +87,7 @@ const radios = (name, opts, value, label) => h`<div class="radio" role="radiogro
 
 /* ---------- Pantallas ---------- */
 function welcome() {
-  return h`<div class="welcome"><img src="icons/icon.svg" alt=""><h2>Tu agenda está lista</h2><p>Apunta el primer pedido o prueba antes con unos de ejemplo. ${cloud.state.enabled && !cloud.state.user ? 'Si ya usabas la agenda en otro móvil, recupera tus datos.' : ''}</p>
+  return h`<div class="welcome"><img src="icons/logo.jpg" alt="Decoiluzions"><h2>Tu agenda está lista</h2><p>Apunta el primer pedido o prueba antes con unos de ejemplo. ${cloud.state.enabled && !cloud.state.user ? 'Si ya usabas la agenda en otro móvil, recupera tus datos.' : ''}</p>
     <a class="btn main wide" href="#/nuevo">Crear el primer pedido</a>${cloud.state.enabled && !cloud.state.user && h`<button class="btn wide" data-act="signin">Recuperar mis datos con Google</button>`}
     <button class="btn wide" data-act="samples">Probar con ejemplos</button></div>`;
 }
@@ -127,16 +128,32 @@ const FILTERS = {
   activos: ['Activos', m.isActive], presupuesto: ['Presupuestos', (o) => o.status === 'presupuesto'], cobrar: ['Por cobrar', m.owes],
   entregado: ['Entregados', (o) => o.status === 'entregado'], cancelado: ['Cancelados', (o) => o.status === 'cancelado'], todos: ['Todos', () => true],
 };
-const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function listResults() {
-  const q = plain(ui.q.trim()), digits = q.replace(/\D/g, '');
+  const { plain } = m, q = plain(ui.q), digits = q.replace(/\D/g, '');
   let l = q ? orders.filter((o) => plain([o.client, m.title(o), o.occasion, o.notes, o.deco.place].join(' ')).includes(q) || (digits.length > 2 && o.phone.replace(/\D/g, '').includes(digits))) : orders.filter(FILTERS[ui.filter][1]);
   if (q || ['entregado', 'cancelado', 'todos'].includes(ui.filter)) l = [...l].reverse();
   const due = l.reduce((a, o) => a + (m.owes(o) ? m.pending(o) : 0), 0);
   return h`${!q && ui.filter === 'cobrar' && due > 0 && h`<div class="note"><b>Total por cobrar: ${m.money(due)}</b>De pedidos confirmados y entregados.</div>`}
     ${l.length ? h`<div class="list">${l.map((o) => orderRow(o, true))}</div>` : h`<p class="empty">${q ? 'Ningún pedido coincide con la búsqueda.' : 'No hay pedidos en esta lista.'}</p>`}`;
 }
-const pedidos = () => h`<input class="search" type="search" data-q aria-label="Buscar pedidos" placeholder="Buscar por cliente, pedido o teléfono" value="${ui.q}">
+const segList = (now) => h`<div class="seg">${[['pedidos', 'Pedidos'], ['clientes', 'Clientes']].map(([k, t]) => h`<button data-act="go" data-to="#/${k}" aria-pressed="${k === now}">${t}</button>`)}</div>`;
+const times = (n) => (n === 0 ? 'Sin pedidos confirmados' : n === 1 ? '1 pedido' : `${n} pedidos`);
+function customerResults() {
+  const all = m.customers(orders), l = ui.cq.trim().length > 1 ? m.searchCustomers(all, ui.cq) : all;
+  return l.length ? h`<div class="list pick" style="margin:0">${l.map((c) => h`<button data-act="go" data-to="#/cliente/${c.id}"><b>${c.name}</b><small>${times(c.done)}${c.orders[0].date ? ` · Último: ${m.shortDate(c.orders[0].date)} de ${c.orders[0].date.slice(0, 4)}` : ''}</small>${(c.allergies || c.owed > 0) && h`<span class="tags">${c.allergies && h`<span class="tag alert">Alergias</span>`}${c.owed > 0 && h`<span class="tag pay">Faltan ${m.money(c.owed)}</span>`}</span>`}</button>`)}</div>`
+    : h`<p class="empty">${all.length ? 'Ningún cliente coincide con la búsqueda.' : 'Los clientes aparecerán aquí al guardar sus pedidos.'}</p>`;
+}
+const clientes = () => h`${segList('clientes')}<input class="search" type="search" data-cq aria-label="Buscar clientes" placeholder="Buscar por nombre o teléfono" value="${ui.cq}"><div id="results">${customerResults()}</div>${fab()}`;
+function cliente(id) {
+  const c = m.customerOf(orders, id); if (!c) return h`<p class="empty">Este cliente ya no tiene pedidos.</p>`;
+  const wa = m.waNumber(c.phone);
+  return h`<div class="head"><h2>${c.name}</h2><p class="when">${times(c.done)}${c.owed > 0 ? ` · Faltan ${m.money(c.owed)}` : ''}</p></div>
+    ${c.allergies && h`<div class="note bad"><b>Alergias indicadas</b>${c.allergies}</div>`}
+    <section class="row"><a class="btn main" href="#/nuevo?cliente=${c.id}">Nuevo pedido</a>${wa && h`<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${wa}">WhatsApp</a><a class="btn" href="tel:+${wa}">Llamar</a>`}</section>
+    ${(c.phone || c.address) && h`<section><h3>Contacto</h3><dl class="list">${c.phone && h`<div><dt>Teléfono</dt><dd>${c.phone}</dd></div>`}${c.address && h`<div><dt>Dirección</dt><dd>${c.address}</dd></div>`}</dl></section>`}
+    <section><h3>Historial</h3><div class="list">${c.orders.map((o) => orderRow(o, true))}</div></section>`;
+}
+const pedidos = () => h`${segList('pedidos')}<input class="search" type="search" data-q aria-label="Buscar pedidos" placeholder="Buscar por cliente, pedido o teléfono" value="${ui.q}">
   <div class="chips">${Object.entries(FILTERS).map(([k, [t]]) => h`<button class="chip" data-act="filter" data-k="${k}" aria-pressed="${ui.filter === k}">${t}</button>`)}</div><div id="results">${listResults()}</div>${fab()}`;
 
 function tareas() {
@@ -148,17 +165,18 @@ function tareas() {
 
 async function pedido(id) {
   const o = find(id); if (!o) return h`<p class="empty">Este pedido ya no existe.</p>`;
-  const photos = await db.photosOf(id), wa = m.waNumber(o.phone), rows = (l) => l.filter(([, v]) => v).map(([k, v]) => h`<div><dt>${k}</dt><dd>${v}</dd></div>`);
+  const mine = m.customerOf(orders, id), photos = await db.photosOf(id), wa = m.waNumber(o.phone), rows = (l) => l.filter(([, v]) => v).map(([k, v]) => h`<div><dt>${k}</dt><dd>${v}</dd></div>`);
   const b = rows([['Encargo', o.bakery.what], ['Raciones', o.bakery.servings], ['Sabor', o.bakery.flavor], ['Relleno', o.bakery.filling], ['Texto', o.bakery.text]]);
   const place = o.deco.place, d = rows([['Temática', o.deco.theme], ['Colores', o.deco.colors], ['Lugar', place], ['Montaje', o.deco.setupTime], ['Alquilado', o.deco.rental], ['Recogida', o.deco.pickupDate && `${m.cap(m.longDate(o.deco.pickupDate))}${o.deco.pickupTime ? `, ${o.deco.pickupTime}` : ''}`]]);
   const map = (o.delivery === 'entrega' && o.address) || (m.hasDeco(o) && place);
   return h`<div class="head"><h2>${m.title(o)}</h2><p class="when">${o.date ? `${m.cap(m.longDate(o.date))}${o.time ? `, ${o.time}` : ''}` : 'Sin fecha'}</p><div class="tags">${typeTags(o)}</div></div>
     ${m.hasBakery(o) && o.bakery.allergies && h`<div class="note bad"><b>Alergias</b>${o.bakery.allergies}</div>`}
     <label class="status">Estado<select data-status="${id}">${Object.entries(m.STATUSES).map(([k, t]) => h`<option value="${k}" ${k === o.status && 'selected'}>${t}</option>`)}</select></label>
-    <section class="row">${wa ? h`<button class="btn main" data-act="wa" data-id="${id}">WhatsApp</button><a class="btn" href="tel:+${wa}">Llamar</a>` : ''}${o.date && h`<button class="btn" data-act="cal" data-id="${id}">Añadir al calendario</button>`}</section>
+    <section class="row">${wa ? h`<button class="btn main" data-act="wa" data-id="${id}">WhatsApp</button><a class="btn" href="tel:+${wa}">Llamar</a>` : ''}${o.date && h`<button class="btn" data-act="cal" data-id="${id}">Añadir al calendario</button>`}${o.status !== 'cancelado' && h`<button class="btn" data-act="quote" data-id="${id}">Presupuesto</button>`}</section>
     <section><h3>Cobro</h3><div class="list"><div class="cash"><div><span>Precio</span><b>${m.money(o.price)}</b></div><div><span>Pagado</span><b>${m.money(o.paid)}</b></div><div><span>Falta</span><b class="due">${o.price == null ? '—' : m.money(m.pending(o))}</b></div></div></div>
       ${m.pending(o) > 0 && h`<button class="btn wide" style="margin-top:10px" data-act="paid" data-id="${id}">Marcar todo como pagado</button>`}</section>
     <section><h3>Cliente y entrega</h3><dl class="list">${rows([['Cliente', o.client], ['Teléfono', o.phone], ['Celebración', o.occasion], ['Entrega', o.delivery === 'entrega' ? `A domicilio${o.address ? `\n${o.address}` : ''}` : 'Lo recoge el cliente'], ['Notas', o.notes]])}</dl>
+      ${mine && h`<a class="btn wide" style="margin-top:10px" href="#/cliente/${id}">${mine.orders.length > 1 ? `Ver sus ${mine.orders.length} pedidos` : 'Ver cliente'}</a>`}
       ${map && h`<a class="btn wide" style="margin-top:10px" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(map)}">Ver en el mapa</a>`}</section>
     ${m.hasBakery(o) && b.length > 0 && h`<section><h3>Repostería</h3><dl class="list">${b}</dl></section>`}
     ${m.hasDeco(o) && d.length > 0 && h`<section><h3>Decoración</h3><dl class="list">${d}</dl>${o.deco.rental && h`<div class="task ${o.deco.returned ? 'done' : ''}"><label><input type="checkbox" data-return="${id}" ${o.deco.returned && 'checked'} aria-label="Material devuelto"></label><span>Material devuelto</span></div>`}</section>`}
@@ -179,14 +197,16 @@ function form(id, query) {
   if (id && !old) return h`<p class="empty">Este pedido ya no existe.</p>`;
   let o = old || m.normalizeOrder({ status: 'confirmado', date: query.get('fecha') || '' });
   const copyOf = !id && query.get('copia') && find(query.get('copia'));
-  if (copyOf) o = m.normalizeOrder({ ...copyOf, date: '', status: 'confirmado', paid: 0, deco: { ...copyOf.deco, pickupDate: '', returned: false }, tasks: copyOf.tasks.map((t) => ({ ...t, done: false })) });
+  if (copyOf) o = m.normalizeOrder({ ...copyOf, date: '', status: 'confirmado', paid: 0, deco: { ...copyOf.deco, pickupDate: '', returned: false }, quote: {}, tasks: copyOf.tasks.map((t) => ({ ...t, done: false })) });
+  const from = !id && !copyOf && query.get('cliente') && m.customerOf(orders, query.get('cliente'));
+  if (from) o = m.normalizeOrder({ ...o, client: from.name, phone: from.phone, address: from.address, bakery: { allergies: from.allergies } });
   formBase = o; formNewId = id || db.newId(); ui.dirtyForm = false;
   const dr = readDraft(); let raw = null;
-  if (dr && dr.key === (id || 'nuevo') && !copyOf) { o = { ...m.normalizeOrder(dr.data) }; raw = dr; ui.dirtyForm = true; }
+  if (dr && dr.key === (id || 'nuevo') && !copyOf && !from) { o = { ...m.normalizeOrder(dr.data) }; raw = dr; ui.dirtyForm = true; }
   return h`<form id="form" data-id="${id || ''}" novalidate>
     ${raw && h`<div class="note"><b>Hemos recuperado lo que estabas escribiendo</b><button type="button" class="btn" data-act="dropdraft">Descartarlo</button></div>`}
     ${radios('type', { reposteria: 'Repostería', decoracion: 'Decoración', ambas: 'Las dos' }, o.type, 'Tipo de pedido')}
-    <fieldset><legend>Cliente</legend>${field('Nombre', 'client', o.client)}${field('Teléfono', 'phone', o.phone, { type: 'tel' })}${field('Celebración', 'occasion', o.occasion, { ph: 'Cumpleaños, comunión, boda…' })}</fieldset>
+    <fieldset><legend>Cliente</legend>${field('Nombre', 'client', o.client)}<div id="who">${from && h`${knownNote(from)}`}</div>${field('Teléfono', 'phone', o.phone, { type: 'tel' })}${field('Celebración', 'occasion', o.occasion, { ph: 'Cumpleaños, comunión, boda…' })}</fieldset>
     <fieldset><legend>Fecha y entrega</legend><div class="two">${field('Fecha', 'date', o.date, { type: 'date' })}${field('Hora', 'time', o.time, { type: 'time' })}</div><div id="load"></div>
       ${radios('delivery', { recogida: 'Lo recoge', entrega: 'A domicilio' }, o.delivery, 'Entrega')}<div data-if="entrega">${field('Dirección', 'address', o.address)}</div></fieldset>
     <fieldset data-if="bakery"><legend>Repostería</legend>${field('Encargo', 'b.what', o.bakery.what, { ph: 'Tarta de dos pisos, 24 galletas…' })}<div class="two">${field('Raciones', 'b.servings', o.bakery.servings)}${field('Sabor', 'b.flavor', o.bakery.flavor)}</div>${field('Relleno', 'b.filling', o.bakery.filling)}${field('Texto en la tarta', 'b.text', o.bakery.text)}${field('Alergias o intolerancias', 'b.allergies', o.bakery.allergies, { cls: 'allergy', ph: 'Pregunta siempre' })}</fieldset>
@@ -197,6 +217,12 @@ function form(id, query) {
       <label class="f"><span>Estado</span><select name="status">${Object.entries(m.STATUSES).map(([k, t]) => h`<option value="${k}" ${k === o.status && 'selected'}>${t}</option>`)}</select></label>
       ${!id && h`<p class="empty box">Podrás añadir fotos en cuanto lo guardes.</p>`}</fieldset>
     <div class="savebar"><button class="btn main wide">Guardar pedido</button></div></form>`;
+}
+const knownNote = (c) => h`<div class="note"><b>Cliente habitual: ${times(c.done).toLowerCase()}</b>${c.allergies ? `Alergias anotadas otras veces: ${c.allergies}. Confirma que siguen igual.` : 'Sin alergias anotadas. Pregunta por si acaso.'}</div>`;
+const others = () => m.customers(orders.filter((o) => o.id !== $('#form').dataset.id));
+function suggestCustomers() {
+  const f = $('#form'), l = m.searchCustomers(others(), f.elements.client.value).slice(0, 4);
+  $('#who').innerHTML = l.length ? h`<div class="list pick" role="group" aria-label="Clientes que coinciden">${l.map((c) => h`<button type="button" data-act="pick" data-id="${c.id}"><b>${c.name}</b><small>${[c.phone, times(c.done)].filter(Boolean).join(' · ')}</small></button>`)}</div>` : '';
 }
 function readForm() {
   const f = $('#form'), v = (n) => f.elements[n].value.trim();
@@ -257,6 +283,7 @@ function ajustes() {
     <section><h3>Copia en archivo</h3><p style="margin-bottom:12px">Guarda todos los pedidos y fotos en un archivo. Contiene datos de tus clientes: guárdalo en un sitio privado, como tu Drive.${backupAt ? ` Última: ${at(backupAt)}.` : ''}</p>
       <div class="row"><button class="btn" data-act="backup">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept=".json,.txt,application/json,text/plain" hidden data-restore></label></div></section>
     <section><h3>Pedidos por día</h3><label class="f"><span>Avísame si un día pasa de</span><select data-max>${Array.from({ length: 15 }, (_, i) => i + 1).map((n) => h`<option ${n === settings.maxPerDay && 'selected'} value="${n}">${n} ${n === 1 ? 'pedido' : 'pedidos'}</option>`)}</select></label></section>
+    <section><h3>Datos para los presupuestos</h3>${[['Teléfono', 'phone', 'tel'], ['Correo', 'email', 'email'], ['Instagram', 'instagram', 'text']].map(([l, k, t]) => h`<label class="f"><span>${l}</span><input data-biz="${k}" type="${t}" value="${settings[k]}" autocomplete="off"></label>`)}</section>
     <section><h3>Ejemplos</h3>${hasSamples ? h`<button class="btn wide" data-act="nosamples">Quitar pedidos de ejemplo</button>` : h`<button class="btn wide" data-act="samples">Cargar pedidos de ejemplo</button>`}</section>
     <section><h3>Borrar todo</h3><p style="margin-bottom:12px">Quita los pedidos de este móvil. Lo que ya esté en la nube no se borra.</p><button class="btn danger wide" data-act="wipe">Borrar los datos de este móvil</button></section>`;
 }
@@ -270,16 +297,16 @@ function syncChip() {
   return t && h`<button class="sync ${c}" data-act="goset"><i></i>${t}</button>`;
 }
 function chrome() {
-  const { name, id } = route(), tab = TABS.find((t) => t[0] === name);
+  const { name, id } = route(), at = name === 'clientes' ? 'pedidos' : name, tab = TABS.find((t) => t[0] === at);
   document.body.classList.toggle('no-nav', !tab);
-  $('#top').innerHTML = h`<div class="bar">${tab ? (name === 'agenda' ? h`<h1 class="brand">Decoiluzions</h1>` : h`<h1>${tab[1]}</h1>`) : h`<button class="icon" data-act="back" aria-label="Volver">${icon('back')}</button><h1>${{ pedido: 'Pedido', editar: 'Editar pedido', nuevo: 'Nuevo pedido' }[name] || ''}</h1>`}
+  $('#top').innerHTML = h`<div class="bar">${tab ? (name === 'agenda' ? h`<h1 class="brand">Decoiluzions</h1>` : h`<h1>${name === 'clientes' ? 'Clientes' : tab[1]}</h1>`) : h`<button class="icon" data-act="back" aria-label="Volver">${icon('back')}</button><h1>${{ pedido: 'Pedido', editar: 'Editar pedido', nuevo: 'Nuevo pedido', cliente: 'Cliente' }[name] || ''}</h1>`}
     ${name === 'pedido' && find(id) ? h`<a class="icon" href="#/editar/${id}" aria-label="Editar pedido">${icon('edit')}</a>` : tab && syncChip()}</div>`;
-  $('#nav').innerHTML = h`<div>${TABS.map(([k, t, i]) => h`<a href="#/${k}" ${k === name && h`aria-current="page"`}>${icon(i)}${t}</a>`)}</div>`;
+  $('#nav').innerHTML = h`<div>${TABS.map(([k, t, i]) => h`<a href="#/${k}" ${k === at && h`aria-current="page"`}>${icon(i)}${t}</a>`)}</div>`;
 }
 let seq = 0;
 async function render(keepScroll) {
   const r = route(), mine = ++seq, y = scrollY;
-  const page = { agenda, pedidos, tareas, ajustes, pedido: () => pedido(r.id), editar: () => form(r.id, r.query), nuevo: () => form('', r.query) }[r.name] || agenda;
+  const page = { agenda, pedidos, clientes, tareas, ajustes, cliente: () => cliente(r.id), pedido: () => pedido(r.id), editar: () => form(r.id, r.query), nuevo: () => form('', r.query) }[r.name] || agenda;
   const html = await page(); if (mine !== seq) return;
   chrome(); $('#view').innerHTML = html; refreshForm();
   scrollTo(0, keepScroll ? y : 0);
@@ -315,6 +342,36 @@ function aiSheet(id, key = 'ideas') {
     <textarea aria-label="Texto para IA">${m.aiPrompt(o, key)}</textarea><button class="btn main wide" data-copy>Copiar</button><button class="btn wide" data-act="close">Cerrar</button>`);
   d.querySelectorAll('.chip').forEach((b) => { b.onclick = () => aiSheet(id, b.dataset.k); });
   $('[data-copy]', d).onclick = () => { const t = $('textarea', d).value; closeSheet(); copy(t); };
+}
+async function quoteSheet(id) {
+  const o = find(id);
+  if (o.price == null) return toast('Ponle antes un precio al pedido');
+  const d = sheet(h`<h2 id="sheet-title">Presupuesto para ${o.client}</h2><div class="two">${field('Señal (€)', 'q-dep', m.moneyInput(o.quote.deposit), { mode: 'decimal', hint: 'opcional' })}${field('Válido hasta', 'q-until', o.quote.validUntil, { type: 'date', hint: 'opcional' })}</div>
+    <img class="quote" alt="Vista previa del presupuesto"><button class="btn main wide" data-send disabled>Compartir</button><button class="btn wide" data-act="close">Cerrar</button><p>Incluye el encargo, las alergias y el precio. No incluye tus notas ni las tareas.</p>`);
+  const img = $('img', d), send = $('[data-send]', d), dep = $('[name=q-dep]', d), until = $('[name=q-until]', d);
+  let file, run = 0, url = '', quote = o.quote;
+  const draw = async () => {
+    const n = ++run; send.disabled = true; d.querySelectorAll('.err').forEach((e) => e.remove());
+    const v = m.parseMoney(dep.value);
+    if (Number.isNaN(v) || v > o.price) { dep.closest('.f').insertAdjacentHTML('beforeend', h`<span class="err">${Number.isNaN(v) ? 'Escríbelo así: 20' : 'Es más que el precio'}</span>`); return; }
+    const q = { deposit: v || null, validUntil: until.value };
+    try {
+      const blob = await drawQuote({ ...o, quote: q }, settings); if (n !== run || !img.isConnected) return;
+      quote = q; file = new File([blob], `presupuesto-${m.plain(o.client).replace(/[^a-z0-9]+/g, '-') || 'cliente'}.png`, { type: 'image/png' });
+      URL.revokeObjectURL(url); img.src = url = URL.createObjectURL(blob); send.disabled = false;
+    } catch (e) { console.error(e); toast('No se ha podido crear el presupuesto'); }
+  };
+  let t; dep.oninput = until.oninput = () => { send.disabled = true; clearTimeout(t); t = setTimeout(draw, 350); };
+  d.addEventListener('close', () => { run++; URL.revokeObjectURL(url); }, { once: true });
+  send.onclick = async () => {
+    // Compartir primero: el navegador exige que sea justo después del toque.
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; download(file.name, file.type, file); }
+    } else download(file.name, file.type, file);
+    const now = find(id); if (now && JSON.stringify(now.quote) !== JSON.stringify(quote)) await saveOrder(id, { ...now, quote });
+    closeSheet();
+  };
+  draw();
 }
 function calSheet(id) {
   const o = find(id);
@@ -375,7 +432,14 @@ const ACT = {
   move: (d) => { ui.date = m.addDays(ui.date, +d.n); render(true); },
   month: (d) => { const x = m.fromISO(ui.date.slice(0, 8) + '01'); x.setMonth(x.getMonth() + +d.n); ui.date = m.toISO(x); render(true); },
   filter: (d) => { ui.filter = d.k; ui.q = ''; render(true); },
-  wa: (d) => waSheet(d.id), ai: (d) => aiSheet(d.id), cal: (d) => calSheet(d.id),
+  go: (d) => { const swap = ['#/pedidos', '#/clientes'].includes(d.to); swap ? location.replace(d.to) : (location.hash = d.to); },
+  pick: (d) => {
+    const c = others().find((x) => x.id === d.id), e = $('#form').elements; if (!c) return;
+    e.client.value = c.name; if (c.phone) e.phone.value = c.phone; if (c.address) e.address.value = c.address;
+    if (c.allergies && !e['b.allergies'].value.trim()) e['b.allergies'].value = c.allergies;
+    $('#who').innerHTML = knownNote(c); formChanged();
+  },
+  quote: (d) => quoteSheet(d.id), wa: (d) => waSheet(d.id), ai: (d) => aiSheet(d.id), cal: (d) => calSheet(d.id),
   ics: (d) => { download('pedido.ics', 'text/calendar', m.ics(find(d.id))); closeSheet(); toast('Abre el archivo descargado para añadirlo'); },
   paid: async (d) => { const o = find(d.id); await saveOrder(o.id, { ...o, paid: o.price }); render(true); toast('Pago anotado', 'Deshacer', async () => { await saveOrder(o.id, { ...find(o.id), paid: o.paid }); render(true); }); setTimeout(() => $('#toast').classList.remove('on'), 6000); },
   dup: (d) => { location.hash = `#/nuevo?copia=${d.id}`; },
@@ -397,7 +461,7 @@ const ACT = {
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) ACT[b.dataset.act](b.dataset, b); });
 document.addEventListener('submit', (e) => { e.preventDefault(); submitForm(); });
 document.addEventListener('input', (e) => {
-  if (e.target.matches('[data-q]')) { ui.q = e.target.value; $('#results').innerHTML = listResults(); } else if (e.target.closest('#form')) formChanged();
+  if (e.target.matches('[data-q]')) { ui.q = e.target.value; $('#results').innerHTML = listResults(); } else if (e.target.matches('[data-cq]')) { ui.cq = e.target.value; $('#results').innerHTML = customerResults(); } else if (e.target.closest('#form')) { if (e.target.name === 'client') suggestCustomers(); formChanged(); }
 });
 document.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset;
@@ -407,6 +471,7 @@ document.addEventListener('change', async (e) => {
   else if (d.status) { const o = find(d.status); if (!o.date && ['confirmado', 'preparacion', 'entregado'].includes(t.value)) { toast('Ponle antes una fecha al pedido'); return render(true); } await saveOrder(o.id, { ...o, status: t.value }); render(true); toast(`Estado: ${m.STATUSES[t.value]}`); }
   else if (d.photos) { const l = [...t.files]; t.value = ''; if (l.length) await addPhotos(d.photos, l); }
   else if (d.restore != null) { const f = t.files[0]; t.value = ''; if (f) await restore(f); }
+  else if (d.biz) { await db.save('settings', 'settings', { ...settings, [d.biz]: t.value.trim() }); await load(); cloud.touched(); toast('Guardado'); }
   else if (d.max != null) { await db.save('settings', 'settings', { ...settings, maxPerDay: +t.value }); await load(); cloud.touched(); toast('Guardado'); }
 });
 

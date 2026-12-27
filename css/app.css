@@ -66,7 +66,7 @@ section{margin-bottom:26px}
 .task.done span{color:var(--soft);text-decoration:line-through}
 .empty{text-align:center;color:var(--soft);padding:26px 10px}
 .empty.box{padding:16px;border:1px dashed #d9d0bb;border-radius:16px}
-.welcome{text-align:center;padding:26px 6px}.welcome img{width:128px;border-radius:28px}.welcome h2{font-size:1.35rem;margin:10px 0 6px}.welcome p{color:var(--soft);margin-bottom:18px}.welcome .btn{margin-bottom:10px}
+.welcome{text-align:center;padding:26px 6px}.welcome img{width:190px;mix-blend-mode:multiply}.welcome h2{font-size:1.35rem;margin:10px 0 6px}.welcome p{color:var(--soft);margin-bottom:18px}.welcome .btn{margin-bottom:10px}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-bottom:22px}
 .cal span{text-align:center;font-size:.82rem;font-weight:800;color:var(--soft);padding:4px 0}
 .cal button{border:1px solid transparent;background:none;border-radius:12px;min-height:52px;padding:4px 0;display:flex;flex-direction:column;align-items:center;gap:4px;font-weight:700}
@@ -92,6 +92,7 @@ fieldset{border:0;margin:0 0 28px;padding:0;min-width:0}legend{font-size:1.15rem
 input:not([type=checkbox],[type=radio],[type=file]),select,textarea{width:100%;min-height:50px;border:1.5px solid #cfc7b3;border-radius:12px;background:#fff;padding:10px 12px;font-weight:600}
 textarea{min-height:92px;resize:vertical;display:block;line-height:1.4}
 .allergy{border-color:var(--red)!important}
+.pick{margin:-6px 0 14px}.pick button{width:100%;border:0;background:none;text-align:left;padding:10px 14px;min-height:52px}.pick b,.pick small{display:block}.pick small{color:var(--soft);font-weight:600;font-size:.88rem}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.two .f{min-width:0}
 .radio{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin-bottom:14px}
 .radio label{position:relative}.radio input{position:absolute;opacity:0;inset:0}.radio span{display:grid;place-items:center;text-align:center;min-height:50px;border:1.5px solid #cfc7b3;border-radius:12px;font-weight:800;padding:4px 6px;line-height:1.15;background:#fff}
@@ -102,6 +103,7 @@ textarea{min-height:92px;resize:vertical;display:block;line-height:1.4}
 dialog{border:0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:640px;max-height:92dvh;margin:auto auto 0;border-radius:22px 22px 0 0;background:var(--bg);color:inherit;overflow:auto}
 dialog::backdrop{background:#2c383399}dialog h2{font-size:1.2rem;margin-bottom:12px}dialog p{margin-bottom:14px}dialog textarea{min-height:230px;margin-bottom:12px}dialog .btn.wide{margin-bottom:10px}dialog .chips{margin-bottom:10px}
 dialog img{width:100%;max-height:66dvh;object-fit:contain;border-radius:12px;margin-bottom:12px;display:block}
+dialog img.quote{max-height:52dvh;border:1px solid var(--line);background:#fff}
 #toast{position:fixed;z-index:20;left:16px;right:16px;bottom:calc(var(--nav) + 84px);max-width:480px;margin:auto;background:var(--ink);color:#fff;border-radius:14px;padding:13px 16px;font-weight:700;opacity:0;visibility:hidden;transition:opacity .2s;display:flex;justify-content:space-between;align-items:center;gap:12px}
 #toast.on{opacity:1;visibility:visible}#toast button{border:0;background:none;color:#f4cf5d;font-weight:800;min-height:32px}
 @media(max-width:350px){.two{grid-template-columns:1fr}.trow{grid-template-columns:1fr 132px 40px}}
